@@ -19,7 +19,7 @@ def parser():
     commands = root.add_subparsers(dest="cmd", required=True)
     p = commands.add_parser("demo", help="Train and predict on synthetic data offline")
     p.add_argument("--out", required=True)
-    commands.add_parser("cases", help="Replay the two rounded examples in Figure 7")
+    commands.add_parser("cases", help="Check the Bayesian updates using rounded Figure 7 inputs")
     p = commands.add_parser("prepare", help="Freeze the memory, evidence and candidate masks")
     p.add_argument(
         "--data", dest="source", required=True, help="JSONL, all trajectories or training only"

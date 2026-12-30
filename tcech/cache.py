@@ -138,6 +138,14 @@ def prepare(
         "test_fraction": None if test_data else test_fraction,
         "sample_test": sample_test,
     }
+    # Keep the demo label if its files are reused in a separate training run.
+    if any(
+        row.get("includes_synthetic_demo") is True
+        for group in (train, test)
+        for history in group
+        for row in history
+    ):
+        meta["includes_synthetic_demo"] = True
     torch.save(vectorizer.memory(memory), root / "memory.pt")
     for name, group in (("train", train), ("test", test)):
         (root / name).mkdir()

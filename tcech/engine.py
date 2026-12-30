@@ -1,4 +1,4 @@
-"""Fit on actual outcomes. Expert annotations are used only in evaluation."""
+"""Fit on submission verdicts. Expert annotations are used only in evaluation."""
 
 import json
 import math
@@ -19,7 +19,7 @@ from .model import TCECH, ModelConfig
 
 
 def records(model, tracks, batch, *, last_only=False):
-    """Report the actual active distribution rather than an arbitrary top-k subset."""
+    """Report the full distribution over active candidates for each forecast."""
     with torch.inference_mode():
         prediction = {key: val.cpu() for key, val in model(**batch).items()}
     memory_ids = [x["id"] for x in model.entries]
@@ -46,6 +46,8 @@ def records(model, tracks, batch, *, last_only=False):
                     key: track["history_ids"][int(ref[1:]) - 1] for key, ref in refs.items()
                 },
             }
+            if getattr(model, "includes_synthetic_demo", False):
+                row["includes_synthetic_demo"] = True
             if target != -1:
                 row.update(
                     submission_id=track["submission_ids"][t],
@@ -59,6 +61,7 @@ def records(model, tracks, batch, *, last_only=False):
 def network(config, meta, vectors, device):
     model = TCECH(config, meta["input_size"], len(meta["problems"]), vectors)
     model.entries = meta["memory"]
+    model.includes_synthetic_demo = meta.get("includes_synthetic_demo", False)
     return model.to(device)
 
 
@@ -71,11 +74,14 @@ def score_model(model, cache, test_count, batch_size, device, path, annotations,
         for tracks, batch in batches(cache, "test", test_count, batch_size, device):
             for row in records(model, tracks, batch):
                 key = row["learner_id"], row["submission_id"]
-                compact.append(
-                    row
-                    if key in annotated
-                    else {k: row[k] for k in ("learner_id", "submission_id", "p_pass", "passed")}
+                fields = (
+                    "learner_id",
+                    "submission_id",
+                    "p_pass",
+                    "passed",
+                    "includes_synthetic_demo",
                 )
+                compact.append(row if key in annotated else {k: row[k] for k in fields if k in row})
                 yield row
 
     write_jsonl(path, logged())
@@ -174,6 +180,8 @@ def train(
             "mean": statistics.mean(values) if values else None,
             "sd": statistics.stdev(values) if len(values) > 1 else None,
         }
+    if "includes_synthetic_demo" in meta:
+        summary["includes_synthetic_demo"] = meta["includes_synthetic_demo"]
     write_json(root / "summary.json", summary)
     return summary
 
@@ -214,6 +222,8 @@ def predict(
         raise ValueError("The local code encoder files differ from those used for training")
     track = tensorize(trajectories[0], meta, agent, vectorizer, next_id=problem)
     row = next(records(model, [track], collate([track], device), last_only=True))
+    if any(event.get("includes_synthetic_demo") is True for event in trajectories[0]):
+        row["includes_synthetic_demo"] = True
     row["explanations"] = {
         item["id"]: item["text"] for item in meta["memory"] if item["id"] in row["prior"]
     }

@@ -280,6 +280,8 @@ def evaluate(
         except ValueError as exc:
             raise ValueError(f"invalid case {key}: {exc}") from exc
     report = _outcomes(pairs, bins)
+    if any(row.get("includes_synthetic_demo") is True for row in rows):
+        report["includes_synthetic_demo"] = True
     # Stable ordering also fixes which cases each bootstrap draw selects.
     report["expert"] = _experts([cases[k] for k in sorted(cases)], hc_threshold) if cases else None
     return report
