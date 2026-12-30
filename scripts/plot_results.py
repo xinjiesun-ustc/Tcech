@@ -149,10 +149,13 @@ def main():
     plots = [(calibration, report)]
     if report.get("expert"):
         plots.extend([(ambiguity, report["expert"]), (validation, report["expert"])])
+    title = args.label
+    if report.get("includes_synthetic_demo") is True:
+        title = "Includes synthetic demo data" + (f" — {title}" if title else "")
     for draw, data in plots:
         fig = draw(data)
-        if args.label:
-            fig.suptitle(args.label, fontweight="bold")
+        if title:
+            fig.suptitle(title, fontweight="bold")
         output = args.out / f"{draw.__name__}.pdf"
         fig.savefig(output, bbox_inches="tight", pad_inches=0.12)
         plt.close(fig)
