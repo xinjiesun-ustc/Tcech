@@ -6,8 +6,6 @@
 
 TCECH estimates how likely a learner is to pass the next programming submission. Given the submission history and the next problem ID, it assigns weights to competing explanations and predicts a pass probability under each one. Once the verdict arrives, the model updates the weights using the likelihood of that outcome.
 
-This PyTorch implementation follows the method described in the paper. The prompt templates and defaults are specific to this release. The original training code, exact prompts, data splits, checkpoints, prediction logs and expert annotations are unavailable here. Reproducing the reported scores requires the corresponding experimental records.
-
 ## Install
 
 Use Python 3.10 or later. Run the commands from the repository root. Each run needs a new or empty output directory.
@@ -91,4 +89,4 @@ For a live forecast, supply one learner's completed history and the target probl
 
 `python -m tcech cases` recomputes the Bayesian updates from the rounded probabilities in Figure 7. It treats “Others” as one group and uses the pass verdict in both examples. The four-group entropy calculations run independently of model inference.
 
-[check_edits.py](scripts/check_edits.py) checks code edits and verdicts against a separately supplied archive containing six submissions and `submissions.csv`. Linking those edits to model probabilities requires the original prediction logs.
+[check_edits.py](scripts/check_edits.py) checks code edits and verdicts against a separately supplied archive containing six submissions and `submissions.csv`.
