@@ -1,33 +1,38 @@
 # CH-Agent
 
-This reference implementation follows the roles described in Section 4.2. The three prompt templates and the lightweight offline rules were written for this code release. The original experiment's exact prompts, model snapshots, memory contents and retrieval logs were unavailable.
+CH-Agent builds a hypothesis memory from training histories and retrieves candidates for each observed prefix (Section 4.2). The three prompt templates and the offline rules were written for this implementation.
 
-## What reaches the predictor
+## Memory and retrieval
 
-1. Split by learner **before** calling `build`. Pass one chronological trajectory per training learner. Freeze and reuse the resulting memory for every split of a run. If an input event has a `split` field, induction accepts only `train`. The caller is responsible for the partition when role labels are absent.
-2. At step t, call `retrieve` with the learner's observed prefix through t. The known next problem ID is a separate predictor input. Keep all fields of the unobserved submission out of the retrieval request.
-3. The returned dictionary maps each canonical hypothesis ID to its historical event IDs. Repeated entries are merged. The API returns all distinct candidates in memory order. Evidence IDs allow trace inspection. Model scores use the observed events, and LLM confidence is discarded.
-4. Keep the memory tied to its run. IDs assigned to LLM outputs depend on the canonical descriptions. When comparing two independently built memories, align any expert labels to the correct IDs first.
+Split the data by learner before calling `Agent.build`. Supply one chronological trajectory per training learner. If an event carries a `split` field, induction accepts only `train`. For unlabeled events, the caller must enforce the partition. Freeze the resulting memory for all splits of the run.
 
-For example, given lists of normalized submissions from a learner-disjoint split:
+Given learner-disjoint lists of normalized trajectories, the following code retrieves candidates after the first observed submission.
 
 ```python
 from tcech.agent import Agent
 from tcech.features import events
 
 agent = Agent()
-memory = agent.build([events(rows) for rows in train_trajectories])
+memory = agent.build(events(rows) for rows in train_trajectories)
 observed = events(test_trajectories[0][:1])
 candidates = agent.retrieve(observed, memory)
 ```
 
-To evaluate every prefix, iterate over `agent.prefixes(history, memory)`. It yields one independent candidate mapping per observed event. The offline backend scans each code submission once and keeps separate evidence lists for each problem. Consume snapshots as they arrive to avoid storing repeated evidence lists. The LLM backend sends one prefix at a time, only as requested.
+At step *t*, `retrieve` sees only events through *t*. The predictor receives the next problem ID separately. Retrieval returns a dictionary of hypothesis IDs and supporting event IDs in memory order. Repeated entries merge, and all distinct candidates remain available. The model scores candidates from observed events and ignores LLM confidence scores.
 
-## Backends
+`agent.prefixes(history, memory)` yields an independent mapping for each prefix. The offline backend scans each submission once and tracks evidence by problem. Processing each mapping as it arrives avoids storing repeated evidence lists. The LLM backend sends each prefix on demand.
 
-**Offline** is the network-free default for development and tests. Training events activate an explicit set of reusable English descriptions. The broad implementation hypothesis applies to any observed attempt. Passed and failed attempts activate general progress and knowledge-gap cues. Task-specific cues include loops, indexing, feedback, output and same-problem edits. During retrieval these task-specific cues are restricted to the latest observed problem, so candidates can leave and later re-enter. A cue never creates a new memory entry at inference. The rule catalogue is an illustrative engineering choice. Results from this mode cannot establish the performance of a frozen LLM.
+LLM hypothesis IDs depend on the canonical descriptions in a given memory. Align expert labels to the corresponding IDs before comparing independently built memories.
 
-**LLM** uses a chat-completions endpoint with temperature zero. Select this backend explicitly. The default model name follows the manuscript. The API base URL is resolved from the constructor, then `OPENAI_BASE_URL`, then `https://api.openai.com/v1`. Supply a base ending at the API version, without the chat-completions suffix.
+## Offline rules
+
+The default backend makes no network requests. During training, observed cues activate entries in a fixed set of English descriptions. Every attempt supports a general implementation hypothesis. Passes and failures activate progress and knowledge-gap cues, respectively.
+
+Loop bounds, indexing, compiler or runtime feedback, output and code revisions activate problem-specific cues. Retrieval uses those cues for the most recently observed problem, so a candidate can disappear and return when the learner switches problems. Inference cannot add memory entries. Offline scores measure the rule-based configuration only.
+
+## LLM backend
+
+Select `--agent llm` to use chat completions at temperature zero. The default model is `gpt-4o-mini`. The client resolves the API base URL from the constructor, then `OPENAI_BASE_URL`, then `https://api.openai.com/v1`. It appends `/chat/completions` to that base.
 
 | Endpoint | Python constructor | Credential environment variable |
 | --- | --- | --- |
@@ -35,12 +40,16 @@ To evaluate every prefix, iterate over `agent.prefixes(history, memory)`. It yie
 | Other HTTPS provider | `Agent(backend="llm", model=model_id, base_url=provider_url)` | `TCECH_API_KEY` |
 | Local server | `Agent(backend="llm", model=model_id, base_url="http://127.0.0.1:8000/v1")` | `TCECH_API_KEY` if required |
 
-The hosted modes send code, task descriptions, problem IDs, language, observed verdicts, feedback and change summaries to the configured provider. Event IDs are remapped to local aliases for the request. Learner and submission ID fields are excluded. Source text itself may contain personal details. Use approved data and review these fields before opting in. The offline mode makes no API calls.
+**Data sent to the endpoint.** Requests include code, task descriptions, problem IDs, language, observed verdicts, feedback and change summaries. The client aliases event IDs and omits the learner and submission ID fields. Source text can still contain identifying details. Review the payload and confirm permission to share the data before enabling this mode.
 
-## Templates and output checks
+## Prompt templates and response checks
 
-- [Induce](../tcech/prompts/induce.txt) proposes reusable explanations from each training trajectory. Each proposal cites at least one event in that trajectory.
-- [Canonicalize](../tcech/prompts/canonicalize.txt) groups equivalent descriptions, preserves distinct mechanisms and can reject unsuitable entries. Whitespace-normalized exact duplicates are removed first. Each merge request processes up to 64 new descriptions together with every existing representative. This is a request batching choice. Memory size and candidate count have no separate hard cap. Every input ID must occur exactly once across the returned groups and rejections.
-- [Retrieve](../tcech/prompts/retrieve.txt) selects memory IDs and supporting events from the observed prefix. Unknown hypotheses, unseen event pointers, malformed structures and empty candidate sets fail explicitly. Structural validation cannot verify the pedagogical correctness of the selected explanations.
+The client expects JSON in the assistant message content.
 
-The client expects JSON in the assistant message content. Use a server that can accommodate the longest complete training trajectory and retrieval prefix with its memory. The code does not truncate histories to fit a context window. Without a cache, induction makes one request per training learner plus merge requests, and retrieval makes one request per observed prefix. Costs can grow rapidly on long trajectories. Record the exact model snapshot, prompt texts, frozen memory and candidate mappings for repeat runs. Temperature zero alone does not ensure identical responses.
+- [Induction](../tcech/prompts/induce.txt) proposes explanations for each training trajectory. Each proposal must cite at least one event in that trajectory.
+- [Canonicalization](../tcech/prompts/canonicalize.txt) groups equivalent descriptions and rejects unsuitable entries. The client first normalizes whitespace and removes exact duplicates. Each request includes up to 64 new descriptions and all existing representatives. Each input ID must occur once among the groups and rejections. The batch limit leaves memory size and candidate count unrestricted.
+- [Retrieval](../tcech/prompts/retrieve.txt) selects memory IDs and supporting events. The client rejects unknown IDs, unseen events, malformed responses and empty candidate sets. These checks establish structural consistency only. Assessing educational validity requires separate evidence.
+
+Without a cache, induction requires one request per training learner plus merge requests. Retrieval requires one request per observed prefix. Long histories can be expensive. The server must accommodate complete trajectories, the largest merge request and each retrieval prefix with its memory. CH-Agent never truncates histories.
+
+Record the model snapshot, prompts, frozen memory and candidate mappings. Responses can vary even at temperature zero. Reuse a prepared cache to compare runs with identical candidate sets.
