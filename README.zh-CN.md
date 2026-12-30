@@ -1,95 +1,92 @@
-# TCECH 中文使用说明
+# TCECH 中文说明
 
-这套 Python 代码根据论文修订稿重新实现了从提交历史到假设更新的流程。可以先在本地验证公式、训练和预测，再换成自己的 AIZU 数据。原始训练工程、实验权重、逐次预测日志和专家标注没有随包提供。三份提示词是按论文描述重新编写的，无法据此认定历史实验使用了相同的提示词或参数。
+[English](README.md) · [模型与公式](docs/model.md) · [数据格式](docs/data.md) · [CH-Agent](docs/agent.md) · [评估指标](docs/evaluation.md)
 
-## 1. 先在本机跑通
+TCECH 根据学习者的历史提交和下一道题的编号，预测下一次提交能否通过。模型为同一段编程行为保留多种可能的解释，分别估计通过概率，再按各解释的权重求和。判题结果公布后，模型根据各解释对该结果的预测更新权重。
 
-在解压后的 `Tcech` 目录打开终端，使用 Python 3.10 或更高版本。以下命令适用于 macOS 和 Linux。
+本仓库依据论文方法用 PyTorch 重新实现。本版本单独编写了提示词，并在[模型文档](docs/model.md)中列出了所用的默认参数。仓库未提供原始训练工程、原实验提示词、数据划分清单、模型权重、逐次预测日志或专家标注。核对论文报告的分数还需要相应的实验记录。
+
+## 安装与测试
+
+使用 Python 3.10 或更高版本，在仓库根目录运行以下命令。每次运行请指定新目录或空目录。
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
-python -m tcech demo --out runs/demo
-python -m tcech cases
 python -m unittest discover -s tests -v
 ```
 
-安装后，示例不需要联网、API 密钥或 GPU。`demo` 用 8 条合成的学习者轨迹检查训练、保存、评估和预测。重复运行时，请改用空目录。可选组件未安装时，对应测试会跳过。
-
-`cases` 使用图 7 已展示的四组舍入数值进行贝叶斯更新。案例一的首位从 h₁ 变为 h₂，更新后为 0.581。案例二的首位从 h₁ 变为 h₃，更新后为 0.540。图中其余候选合并为 Others，因此这里的熵只适用于显示的四组。
-
-如持有两个案例的原始提交压缩包，可以另行核对其中的 6 份源码、相邻提交顺序、判题记录和关键代码变化。程序只读取文件，绝不运行学生提交的代码。
+## 完整训练演示
 
 ```sh
-python -m pip install -e '.[ast]'
-python scripts/check_edits.py --archive /path/to/cases.zip --parser tree_sitter
-```
-
-该脚本要求压缩包含原格式的 `submissions.csv` 和对应源文件。核实代码修改无法证明图 7 的概率来自这两条轨迹，建立这种对应关系还需要逐样本预测记录。
-
-## 2. 训练自己的数据
-
-每个数据集单独处理。下例选择 C，也可换为 Java、Python 或 JavaScript。若已有规范化 JSONL 文件，可以跳过第一步数据转换。请参照[字段和筛选规则](docs/data.md)。
-
-```sh
-python -m pip install -e '.[ast,encoders,plots]'
-python -m tcech.codenet --root /path/to/Project_CodeNet --language C --output data/c.jsonl
-python -m tcech prepare --data data/c.jsonl --parser tree_sitter --out cache/c
-python -m tcech train --cache cache/c --out runs/c --seeds 42,43,44,45,46 --epochs 5 --batch-size 4
-```
-
-- 有原划分时，准备数据可指定 `--data train.jsonl --test-data test.jsonl`。默认按学习者随机留出约 20%，整条历史放在同一集合，同一题目允许不同学习者作答。已知目标题号进入预测器。未知题号用零向量，并记录 `known_problem=false`。
-- 建库和题号词表只使用训练学习者。每步检索只读取当前已经发生的提交。下一次的代码和反馈不能参与当前预测。实际结果揭晓后，程序更新解释权重，再把更新信息传到下一步。
-- 默认离线流程使用规则检索和特征哈希，适合验证程序。使用论文描述中的语言模型、预训练代码与文本编码器时，按下面的配置重新生成缓存。务必先核准数据权限和接口费用。
-- 每个种子的训练预算相同。示例种子、轮数、隐藏层宽度、证据权重实现和划分种子均为参考配置。[公式与实现对照](docs/model.md)列出了具体选择，原稿没有给出的设置不能当作原实验参数。
-
-## 3. 切换到 LLM 和预训练编码器
-
-先检查[假设归纳](tcech/prompts/induce.txt)、[语义合并](tcech/prompts/canonicalize.txt)和[候选检索](tcech/prompts/retrieve.txt)三份提示词。接口和环境变量见 [CH-Agent 说明](docs/agent.md)。请勿把密钥写入项目文件。
-
-```sh
-python -m tcech prepare --data data/c.jsonl --out cache/c-llm \
-  --parser tree_sitter --agent llm --llm gpt-4o-mini \
-  --code-model /path/to/code-encoder --text-model /path/to/text-encoder
-python -m tcech train --cache cache/c-llm --out runs/c-llm --seeds 42,43,44,45,46
-```
-
-两个模型目录均须包含本地可读取的分词器、配置和 safetensors 权重。聊天接口会接收代码、历史反馈、题目信息及变化摘要。长轨迹需要足够大的上下文窗口。每步检索都可能产生费用。准备好缓存后，多次训练和评估不会重复调用接口。
-
-如需限制测试人数，准备数据时增加 `--sample-test N`。论文的 GPT-4o 子样本设置为 JavaScript 50 人，其他语言每种 100 人。该选项不用于全测试集比较。即使人数相同，缺少原抽样清单也不能保证选中同一批人。
-
-## 4. 看预测和评估结果
-
-一次离线预测只需要单个学习者截至当前的历史和目标题号。
-
-```sh
+python -m tcech demo --out runs/demo
 python -m tcech predict --checkpoint runs/demo/run/seed-42/model.pt \
   --history runs/demo/history.jsonl --problem format
 ```
 
-使用 LLM 训练配置时，另加 `--allow-llm` 和原 `--code-model` 目录。程序会重做各步检索，结果可能受接口变化影响。精确比较模型应复用已保存的缓存。
+`demo` 在本地生成 8 条合成学习轨迹，用其中 6 条训练两轮，在另 2 条上评估，然后重新加载模型做一次预测。演示采用规则检索和特征哈希，无需 GPU、网络或 API 密钥。演示预测和报告标有 `includes_synthetic_demo: true`，绘图脚本也会在图中标出数据来源，分数仅反映这组示例的表现。
 
-| 输出字段 | 含义 |
-| --- | --- |
-| `prior` | 本次判题结果揭晓前的候选权重 πₜ |
-| `conditional_pass` | 在每个候选解释下的通过概率 |
-| `p_pass` | 对全部候选加权得到的通过概率 |
-| `expected_gain` | 观察结果前的预期信息增益 Dₜ |
-| `posterior` | 观察结果后对同一组候选的更新权重 |
-| `observed_reduction` | 更新前的熵减去更新后的熵，单个样本可以为负 |
-| `latest_evidence` | 每个候选最近引用的历史提交编号 |
+## 使用 Project CodeNet 训练
 
-实时预测还没有后续判题结果，因此只返回预测阶段可用的字段。完整逐步结果见 `runs/c/seed-42/predictions.jsonl`。跨种子的结果见 `runs/c/summary.json`。
-
-专家标注仅用于评估。按[标注格式](docs/evaluation.md)将每位专家认可的解释映射到当前假设库 ID，和预测记录按学习者及目标提交编号匹配。
+按语言分别处理 [Project CodeNet](https://github.com/IBM/Project_CodeNet) 中的 AIZU 提交记录。下例使用 C，也可选择 Java、Python 或 JavaScript。已有[符合格式的 JSONL](docs/data.md) 时可跳过转换。
 
 ```sh
-python -m tcech evaluate --predictions runs/c/seed-42/predictions.jsonl \
-  --annotations data/c_annotations.jsonl --output runs/c/expert.json
-python scripts/plot_results.py --metrics runs/c/expert.json --out runs/c/plots --label AIZU_C
+python -m pip install -e '.[ast,encoders,plots]'
+python -m tcech.codenet --root /path/to/Project_CodeNet --language C \
+  --output data/aizu_c.jsonl
 ```
 
-有标注时，报告包括模糊性分组、Top-1 一致率、Top-3 覆盖率、专家支持概率质量、更新前后变化及信息增益分组。高置信度错误率需要在计算前明确 `--hc-threshold`。未给出阈值或分母为零时，结果留空。`--variant no_process`、`--variant no_validation` 和 `--variant id_only` 支持三种对照。最后一项保留同一候选库与检索结果，只去掉语义向量，解读范围见[对照配置](docs/model.md)。
+每名学习者至少需要两次提交。默认按学习者留出 20% 作为测试集，人数向上取整。使用已有划分时，将下方的 `--data data/aizu_c.jsonl` 换成 `--data train.jsonl --test-data test.jsonl`。训练集和测试集的学习者编号、提交编号均不得重叠。构建假设库和题号词表只使用训练集。
 
-**公开前请核查数据权限。** 本地缓存、评估记录和模型文件可能含有敏感信息。源码包不包含学生提交、专家原始记录、实验权重或密钥。
+### 语言模型检索与本地编码器
+
+论文中的 CH-Agent 使用冻结的语言模型归纳、合并和检索假设。以下命令显式开启这一模式。请按 [CH-Agent 说明](docs/agent.md) 设置接口地址和密钥。两个编码器目录均需包含分词器、配置文件和 safetensors 权重。
+
+**数据使用。** 此模式会将学生代码、反馈和题目信息发送给指定接口。使用前请确认数据授权范围和调用费用。密钥、提交记录、缓存、模型权重和预测日志应保存在受控环境中。
+
+```sh
+python -m tcech prepare --data data/aizu_c.jsonl --out cache/c-llm \
+  --parser tree_sitter --agent llm --llm gpt-4o-mini \
+  --code-model /path/to/code-encoder --text-model /path/to/text-encoder
+python -m tcech train --cache cache/c-llm --out runs/c-llm \
+  --epochs 5 --batch-size 4 --seeds 42,43,44,45,46
+```
+
+### 离线规则检索
+
+离线模式根据训练数据中出现的线索启用预设规则，默认使用特征哈希，全程不调用外部接口。报告结果时请将这一配置与语言模型配置分开列出。
+
+```sh
+python -m tcech prepare --data data/aizu_c.jsonl --out cache/c-offline \
+  --parser tree_sitter --agent offline
+python -m tcech train --cache cache/c-offline --out runs/c-offline \
+  --epochs 5 --batch-size 4 --seeds 42,43,44,45,46
+```
+
+上面的随机种子、训练轮数和批大小均为示例。做消融实验时，在 `train` 中用 `--variant` 选择 `full`、`no_validation`、`no_process` 或 `id_only`。各组复用同一缓存和种子列表，分别指定输出目录。具体差异见[模型配置](docs/model.md)。如需分析指定规模的子样本，在准备数据时使用 `--sample-test N` 并保存抽样清单。
+
+## 评估与预测
+
+每个种子目录包含模型权重 `model.pt`、训练记录 `train.json`、逐次预测 `predictions.jsonl` 和指标 `metrics.json`。运行目录下的 `config.json` 记录训练参数，`summary.json` 汇总各指标在有效种子上的均值和样本标准差。
+
+```sh
+python -m tcech evaluate --predictions runs/c-llm/seed-42/predictions.jsonl
+python scripts/plot_results.py --metrics runs/c-llm/seed-42/metrics.json \
+  --out runs/c-llm/plots --label AIZU_C
+```
+
+评估专家一致性时，另行提供[专家标注文件](docs/evaluation.md)，将专家认可的解释对应到当前假设库的编号。缺少标注时，程序返回 `expert: null`。计算公式（19）时，需用 `--hc-threshold` 指定评估前确定的置信度阈值。
+
+```sh
+python -m tcech evaluate --predictions runs/c-llm/seed-42/predictions.jsonl \
+  --annotations data/c_annotations.jsonl --output runs/c-llm/expert.json
+```
+
+实时预测只需提供一名学习者截至当前的历史和目标题号。使用上面的语言模型配置时，另加 `--allow-llm` 和训练时使用的 `--code-model` 路径。实时预测会再次检索。比较模型时，复用已生成的缓存可固定候选集合。
+
+## 图 7 的数值验算
+
+`python -m tcech cases` 使用图 7 中经过舍入的概率和两个案例的通过判定，重新计算贝叶斯更新。其余候选合并为 “Others”，因此熵值仅对应图中的四组。这个命令独立于模型推理，无需加载权重。
+
+[check_edits.py](scripts/check_edits.py) 可用另行提供的六份提交源码和 `submissions.csv` 核对代码修改与判题记录。要把这些修改与模型输出的概率对应起来，还需要原始逐次预测日志。
