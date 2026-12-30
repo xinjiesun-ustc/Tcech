@@ -35,6 +35,50 @@ class Pipeline(unittest.TestCase):
         write_jsonl(self.train, toy(0) + toy(1))
         write_jsonl(self.test, toy(2))
 
+    def test_offline_demo(self):
+        with patch.object(Agent, "_chat", side_effect=AssertionError):
+            result = cli("demo", "--out", self.out)
+        self.assertTrue(result["includes_synthetic_demo"])
+        self.assertEqual((result["data"]["train"], result["data"]["test"]), (6, 2))
+        histories = {}
+        for filename in ("train.jsonl", "test.jsonl"):
+            for row in read_jsonl(self.out / filename):
+                event = (row["problem_id"], row["code"], row["passed"])
+                histories.setdefault(row["learner_id"], []).append(event)
+        self.assertEqual(len(histories), 8)
+        self.assertEqual(len({tuple(events) for events in histories.values()}), 8)
+        run = self.out / "run" / "seed-42"
+        for path in (run / "metrics.json", self.out / "run" / "summary.json"):
+            self.assertTrue(json.loads(path.read_text())["includes_synthetic_demo"])
+        self.assertIsNone(json.loads((run / "metrics.json").read_text())["expert"])
+        self.assertNotIn("passed", result["forecast"])
+        self.assertTrue(result["forecast"]["includes_synthetic_demo"])
+        report = cli("evaluate", "--predictions", run / "predictions.jsonl")
+        self.assertEqual(report, json.loads((run / "metrics.json").read_text()))
+        self.assertTrue((run / "model.pt").is_file())
+
+    def test_demo_flag_follows_history_or_checkpoint(self):
+        def unmarked(learner):
+            rows = toy(learner)
+            for row in rows:
+                row.pop("includes_synthetic_demo")
+            return rows
+
+        source = self.root / "plain.jsonl"
+        write_jsonl(source, unmarked(0) + unmarked(1))
+        prepare(source, self.cache, width=16)
+        train(self.cache, self.out, config=self.cfg, epochs=1)
+        run = self.out / "seed-42"
+        rows = read_jsonl(run / "predictions.jsonl")
+        self.assertNotIn("includes_synthetic_demo", rows[0])
+        self.assertNotIn("includes_synthetic_demo", json.loads((run / "metrics.json").read_text()))
+        live = predict(run / "model.pt", self.test, "format")
+        self.assertTrue(live["includes_synthetic_demo"])
+        rows[-1]["includes_synthetic_demo"] = True
+        mixed = self.root / "mixed.jsonl"
+        write_jsonl(mixed, rows)
+        self.assertTrue(cli("evaluate", "--predictions", mixed)["includes_synthetic_demo"])
+
     def test_live_replays_every_prefix_with_no_verdict(self):
         cli("prepare", "--data", self.train, "--test-data", self.test, "--out", self.cache)
         result = cli(
@@ -78,7 +122,7 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(replay["prior"].keys(), row["prior"].keys())
             for key in replay["prior"]:
                 self.assertAlmostEqual(replay["prior"][key], row["prior"][key], places=6)
-        # Synthetic endorsements are explicitly supplied for testing this calculation.
+        # Test the HCER denominator with a fixed set of mock endorsements.
         labels = self.root / "labels.jsonl"
         write_jsonl(
             labels,
@@ -168,6 +212,10 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(b["top1"], ["h1", "h3"])
         self.assertEqual(round(a["after_pass"]["h2"], 3), 0.581)
         self.assertEqual(round(b["after_pass"]["h3"], 3), 0.540)
+        self.assertEqual([round(r["expected_gain_grouped"], 3) for r in (a, b)], [0.116, 0.156])
+        self.assertEqual(
+            [round(r["observed_reduction_grouped"], 3) for r in (a, b)], [0.183, 0.103]
+        )
 
     @unittest.skipUnless(importlib.util.find_spec("transformers"), "optional transformers")
     def test_local_encoder_without_downloads(self):
