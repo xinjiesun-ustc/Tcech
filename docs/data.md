@@ -8,7 +8,7 @@ Use an authorized local copy of [IBM Project CodeNet](https://github.com/IBM/Pro
 python -m tcech.codenet --root /path/to/Project_CodeNet --language C --output data/aizu_c.jsonl
 ```
 
-The converter selects `dataset=AIZU` in `metadata/problem_list.csv` and reads the metadata CSV for each selected problem. It counts judged submissions per learner in the chosen language. The inclusion threshold is **more than 100** submissions for `C`, `Java` or `Python`, and **more than 20** for `JavaScript`. Compare the reported cohort counts with the dataset version and selection records for each run.
+The converter selects `dataset=AIZU` in `metadata/problem_list.csv` and reads the metadata CSV for each selected problem. It counts judged submissions per learner in the chosen language. The inclusion threshold is **more than 100** submissions for `C`, `Java` or `Python`, and **more than 20** for `JavaScript`.
 
 - `Accepted` maps to 1. Compile errors, wrong answers, time, memory and output limit violations, runtime errors and `WA: Presentation Error` map to 0.
 - The converter skips and counts pending judgments, judge outages, system errors and missing IDs. Unknown statuses, malformed IDs and missing source files raise errors. See [the status definitions](../tcech/codenet.py).

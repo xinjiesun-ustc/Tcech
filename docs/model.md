@@ -25,8 +25,6 @@ For live display, set `--high-entropy`, `--low-gain` and `--threshold` together.
 
 ## Implementation defaults
 
-These settings describe the released code. The paper leaves some choices open, including evidence units, reliability weighting, decay and the initial prior.
-
 - **Input features.** The default uses lexical changes, signed feature hashing with 256 bins and rules activated by training data. For the LLM configuration, select `--agent llm`, `--parser tree_sitter`, `--code-model` and `--text-model`. See [CH-Agent](agent.md) for the prompt templates and retrieval settings.
 - **Evidence.** Each submission contributes one vector. Syntax features count signed changes in grammar edges. Feedback features include current message tokens and a change flag. A local code encoder adds its frozen embedding and the difference from the previous embedding.
 - **Frozen encoders.** Both use masked mean pooling on up to 256 tokens (`--max-tokens`) and run on the CPU in evaluation mode. This limit applies only to encoders. CH-Agent sends full histories.
@@ -44,4 +42,4 @@ These settings describe the released code. The paper leaves some choices open, i
 | `no_process` | Remove dense process features from the state and signed evidence from the scores | Problem IDs, observed verdicts and cached retrieval masks |
 | `id_only` | Replace projected text vectors with learned hypothesis ID vectors | Candidate identities and masks from the same bank |
 
-Both `no_process` and `id_only` retain the effects of retrieval. With a fixed bank, `id_only` measures the contribution of text embeddings conditional on that bank. It cannot isolate the full effect of LLM induction. The exact settings used for Figure 6 remain unverified.
+Both `no_process` and `id_only` retain the effects of retrieval. With a fixed bank, `id_only` measures the contribution of text embeddings conditional on that bank. It cannot isolate the full effect of LLM induction.

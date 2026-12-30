@@ -1,6 +1,6 @@
 # CH-Agent
 
-CH-Agent builds a hypothesis memory from training histories and retrieves candidates for each observed prefix (Section 4.2). The three prompt templates and the offline rules were written for this implementation.
+CH-Agent builds a hypothesis memory from training histories and retrieves candidates for each observed prefix (Section 4.2).
 
 ## Memory and retrieval
 

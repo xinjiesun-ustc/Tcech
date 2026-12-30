@@ -1,6 +1,6 @@
 # Evaluating TCECH
 
-Call `tcech.metrics.evaluate(rows, annotations=None, hc_threshold=None, bins=10)` once per dataset, split, model configuration and seed. The JSON-compatible report expresses rates as fractions and information in nats. The following definitions and defaults apply to this implementation.
+Call `tcech.metrics.evaluate(rows, annotations=None, hc_threshold=None, bins=10)` once per dataset, split, model configuration and seed. The JSON-compatible report expresses rates as fractions and information in nats.
 
 ## Prediction records
 
